@@ -9,3 +9,11 @@ coverage/
 functions/.env
 
 .vite/
+
+# Hassas/yerel dosyalar
+.firecrawl/
+.local/
+.opencode/
+.playwright-mcp/
+AFCB messenger/genel-a189b-firebase-adminsdk-fbsvc-a00cbbc72c.json
+AFCB messenger/google-services.json
