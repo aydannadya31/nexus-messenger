@@ -29,6 +29,7 @@ export const CallOverlay = () => {
   const pendingSignalsRef = useRef<CallSignal[]>([]);
   const pendingCandidatesRef = useRef<Record<string, RTCIceCandidateInit[]>>({});
   const signalChainRef = useRef<Promise<void>>(Promise.resolve());
+  const overlayRef = useRef<HTMLDivElement>(null);
 
   const configuration: RTCConfiguration = {
     iceServers: [
@@ -438,7 +439,7 @@ export const CallOverlay = () => {
   );
 
   const resumeMedia = () => {
-    document.querySelectorAll('audio, video').forEach(el => {
+    overlayRef.current?.querySelectorAll('audio, video').forEach(el => {
       const m = el as HTMLMediaElement;
       if (m.paused) m.play().catch(() => {});
     });
@@ -446,6 +447,7 @@ export const CallOverlay = () => {
 
   return (
     <div
+      ref={overlayRef}
       className="fixed inset-0 z-50 flex flex-col sm:items-center sm:justify-center sm:p-6 pointer-events-auto overflow-hidden bg-slate-950"
       onPointerDown={resumeMedia}
     >
