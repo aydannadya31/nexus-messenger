@@ -33,7 +33,7 @@ export async function initPush(uid: string) {
     const messaging = getMessaging(app);
     const token = await getToken(messaging, { vapidKey: cfg.vapidKey, serviceWorkerRegistration: reg });
     if (token) {
-      await setDoc(doc(db, 'users', uid), { fcmTokens: arrayUnion(token) }, { merge: true });
+      await setDoc(doc(db, 'deviceTokens', uid), { tokens: arrayUnion(token) }, { merge: true });
     }
   } catch (e) { console.warn('initPush:', e); }
 }
@@ -46,7 +46,7 @@ export async function initNativePush(uid: string) {
     await PushNotifications.register();
     PushNotifications.addListener('registration', async (token: { value: string }) => {
       if (token?.value) {
-        await setDoc(doc(db, 'users', uid), { fcmTokens: arrayUnion(token.value) }, { merge: true });
+        await setDoc(doc(db, 'deviceTokens', uid), { tokens: arrayUnion(token.value) }, { merge: true });
       }
     });
     PushNotifications.addListener('pushNotificationReceived', (n: { title?: string; body?: string }) => {
@@ -71,7 +71,7 @@ export async function enablePush(uid: string): Promise<string> {
     const messaging = getMessaging(app);
     const token = await getToken(messaging, { vapidKey: cfg.vapidKey, serviceWorkerRegistration: reg });
     if (!token) return 'no-token';
-    await setDoc(doc(db, 'users', uid), { fcmTokens: arrayUnion(token) }, { merge: true });
+    await setDoc(doc(db, 'deviceTokens', uid), { tokens: arrayUnion(token) }, { merge: true });
     return 'ok';
   } catch (e) {
     return 'error:' + (e instanceof Error ? e.message : String(e));
@@ -93,10 +93,13 @@ export async function sendPushToUsers(
     const silentTokens: string[] = [];
     await Promise.all(userIds.map(async (uid) => {
       try {
-        const snap = await getDoc(doc(db, 'users', uid));
-        const d = snap.data();
-        const t = d?.fcmTokens;
-        const status = d?.onlineStatus || 'online';
+        const [statusSnap, tokenSnap] = await Promise.all([
+          getDoc(doc(db, 'users', uid)),
+          getDoc(doc(db, 'deviceTokens', uid)),
+        ]);
+        const status = statusSnap.data()?.onlineStatus || 'online';
+        const td = tokenSnap.data();
+        const t = td?.tokens;
         const list = Array.isArray(t) ? t.filter((x): x is string => typeof x === 'string') : [];
         if (opts?.bypassStatus) normalTokens.push(...list);
         else if (status === 'away') return;

@@ -74,12 +74,33 @@ service cloud.firestore {
       allow create, update: if isOwner(userId) && isValidUser(request.resource.data);
     }
 
+    // Cihaz bildirim belirteçleri — okuma her oturum açmış kullanıcı, yazma yalnızca sahibi
+    match /deviceTokens/{uid} {
+      allow get, list: if isSignedIn();
+      allow create, update, delete: if isSignedIn() && request.auth.uid == uid;
+    }
+
     // Chats
     match /chats/{chatId} {
       allow get: if isSignedIn() && (request.auth.uid in resource.data.participants || isAdmin());
-      allow list: if isSignedIn() && (request.auth.uid in resource.data.participants || isAdmin() || (resource.data.type == 'group' && resource.data.groupMetadata.get('discoverable', false) == true));
+      allow list: if isSignedIn() && (request.auth.uid in resource.data.participants || isAdmin());
       allow create: if isSignedIn() && isValidChat(request.resource.data);
-      allow update: if isSignedIn() && (request.auth.uid in resource.data.participants || isAdmin());
+      allow update: if isSignedIn() && (
+        isAdmin() ||
+        // Katılım şu ana kadar olmayan kullanıcı, keşfedilebilir gruba katılabilir
+        (request.auth.uid not in resource.data.participants &&
+         resource.data.type == 'group' &&
+         resource.data.groupMetadata.discoverable == true &&
+         !resource.data.groupMetadata.password &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participants', 'groupMetadata.roles']) &&
+         request.resource.data.participants.size() == resource.data.participants.size() + 1 &&
+         request.auth.uid in request.resource.data.participants &&
+         request.resource.data.groupMetadata.roles[request.auth.uid] == 'viewer') ||
+        // Üye, yalnızca kendi rolünü veya mesaj durumunu güncelleyebilir
+        (request.auth.uid in resource.data.participants &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['groupMetadata.roles']) &&
+         request.resource.data.groupMetadata.roles[request.auth.uid] != null)
+      );
 
       match /messages/{messageId} {
         allow list, get: if isParticipant(chatId) || isAdmin();
@@ -102,6 +123,13 @@ service cloud.firestore {
       }
     }
 
+    // Genel grup keşif kartı — hassas alan (şifre, adminId, yasaklılar) içermiyor
+    match /groupDiscovery/{chatId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn() && request.auth.uid == resource.data.createdBy;
+      allow update, delete: if isSignedIn() && (request.auth.uid == resource.data.createdBy || isAdmin());
+    }
+
     // Calls
     match /calls/{callId} {
       allow get, list: if isSignedIn() && (request.auth.uid in resource.data.participants || isAdmin());
@@ -110,7 +138,7 @@ service cloud.firestore {
 
       match /signals/{signalId} {
         allow list, get: if isSignedIn() && (request.auth.uid in get(/databases/$(database)/documents/calls/$(callId)).data.participants || isAdmin());
-        allow create: if isSignedIn() && isValidSignal(request.resource.data);
+        allow create: if isSignedIn() && isValidSignal(request.resource.data) && request.auth.uid in get(/databases/$(database)/documents/calls/$(callId)).data.participants;
         allow delete: if isSignedIn() && (resource.data.to == request.auth.uid || resource.data.from == request.auth.uid || isAdmin());
       }
 

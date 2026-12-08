@@ -41,6 +41,13 @@ interface NewChatModalProps {
   onChatCreated: (chatId: string) => void;
 }
 
+async function sha256Hash(text: string): Promise<string> {
+  const msgBuffer = new TextEncoder().encode(text);
+  const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
+  const hashArray = Array.from(new Uint8Array(hashBuffer));
+  return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
 export const NewChatModal: React.FC<NewChatModalProps> = ({ onClose, onChatCreated }) => {
   const { t } = useI18n();
   const { user, profile } = useAuth();
@@ -64,9 +71,9 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({ onClose, onChatCreat
   const [groupCountryFilter, setGroupCountryFilter] = useState('');
 
   // Group join state
-  const [foundGroups, setFoundGroups] = useState<Chat[]>([]);
+  const [foundGroups, setFoundGroups] = useState<any[]>([]);
   const [groupSearchLoading, setGroupSearchLoading] = useState(false);
-  const [selectedGroup, setSelectedGroup] = useState<Chat | null>(null);
+  const [selectedGroup, setSelectedGroup] = useState<any>(null);
   const [joinPassword, setJoinPassword] = useState('');
 
   // Fetch users
@@ -204,6 +211,17 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({ onClose, onChatCreat
         },
         updatedAt: serverTimestamp(), lastMessage: null
       });
+      const chatId = newChatRef.id;
+      await setDoc(doc(db, 'groupDiscovery', chatId), {
+        name: groupName.trim(),
+        country: groupCountry || profile?.country || '',
+        memberCount: participants.length,
+        discoverable: true,
+        hasPassword: !!groupPassword.trim(),
+        passwordHash: groupPassword.trim() ? await sha256Hash(groupPassword.trim()) : null,
+        createdBy: user.uid,
+        createdAt: serverTimestamp()
+      });
       onChatCreated(newChatRef.id);
       onClose();
     } catch (err) {
@@ -215,11 +233,11 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({ onClose, onChatCreat
   const loadGroups = async (name: string = '') => {
     setGroupSearchLoading(true);
     try {
-      const snap = await getDocs(query(collection(db, 'chats'), where('type', '==', 'group'), where('groupMetadata.discoverable', '==', true), limit(20)));
-      console.log("loadGroups: fetched", snap.docs.length, "group docs");
-      const groups = snap.docs.map(d => ({ ...d.data(), id: d.id } as Chat)).filter(g =>
-        (!name || g.groupMetadata?.name?.toLowerCase().includes(name.toLowerCase())) &&
-        (!groupCountryFilter || g.groupCountry === groupCountryFilter)
+      const snap = await getDocs(query(collection(db, 'groupDiscovery'), where('discoverable', '==', true), limit(20)));
+      console.log("loadGroups: fetched", snap.docs.length, "group discovery docs");
+      const groups = snap.docs.map(d => ({ ...d.data(), id: d.id } as any)).filter(g =>
+        (!name || g.name?.toLowerCase().includes(name.toLowerCase())) &&
+        (!groupCountryFilter || g.country === groupCountryFilter)
       );
       console.log("loadGroups: filtered to", groups.length, "groups, groupCountryFilter:", groupCountryFilter);
       setFoundGroups(groups);
@@ -241,52 +259,47 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({ onClose, onChatCreat
     if (tab === 'groups') loadGroups();
   }, [tab, groupCountryFilter]);
 
-  const requestJoinGroup = async (group: Chat) => {
+  const requestJoinGroup = async (group: any) => {
     if (!user) return;
-    const banEntry = group.groupMetadata?.bannedUsers?.find(b => b.uid === user.uid);
-    if (banEntry && (!banEntry.bannedUntil || new Date(banEntry.bannedUntil.seconds * 1000 || banEntry.bannedUntil) > new Date())) {
-      addToast(t('nc.bannedFromGroup'), 'error');
-      return;
-    }
-    if (group.participants?.includes(user.uid)) { onChatCreated(group.id); onClose(); return; }
-    if (group.groupMetadata?.password) { setSelectedGroup(group); return; }
-    await updateDoc(doc(db, 'chats', group.id), {
-      participants: arrayUnion(user.uid),
-      [`groupMetadata.roles.${user.uid}`]: 'viewer'
-    });
-    addToast(t('nc.joinedGroup'), 'success');
-    onChatCreated(group.id);
-    onClose();
-  };
-
-  const joinWithPassword = async () => {
-    if (!user || !selectedGroup) return;
-    if (joinPassword.trim() === selectedGroup.groupMetadata?.password) {
-      const banEntry = selectedGroup.groupMetadata?.bannedUsers?.find(b => b.uid === user.uid);
-      if (banEntry && (!banEntry.bannedUntil || new Date(banEntry.bannedUntil.seconds * 1000 || banEntry.bannedUntil) > new Date())) {
-        addToast(t('nc.bannedFromGroup'), 'error');
-        return;
-      }
-      if (selectedGroup.participants?.includes(user.uid)) { onChatCreated(selectedGroup.id); onClose(); return; }
-      await updateDoc(doc(db, 'chats', selectedGroup.id), {
+    if (group.hasPassword) { setSelectedGroup(group); return; }
+    try {
+      await updateDoc(doc(db, 'chats', group.id), {
         participants: arrayUnion(user.uid),
         [`groupMetadata.roles.${user.uid}`]: 'viewer'
       });
       addToast(t('nc.joinedGroup'), 'success');
-      onChatCreated(selectedGroup.id);
+      onChatCreated(group.id);
       onClose();
-    } else {
-      addToast(t('login.wrongPw'), 'error');
+    } catch (err) {
+      console.error("requestJoinGroup error:", err);
+      addToast(t('nc.joinFailed') + ': ' + (err instanceof Error ? err.message : t('nc.unknownError')), 'error');
+    }
+  };
+
+  const joinWithPassword = async () => {
+    if (!user || !selectedGroup) return;
+    try {
+      const enteredHash = await sha256Hash(joinPassword.trim());
+      if (selectedGroup.passwordHash && enteredHash === selectedGroup.passwordHash) {
+        if (selectedGroup.participants?.includes(user.uid)) { onChatCreated(selectedGroup.id); onClose(); return; }
+        await updateDoc(doc(db, 'chats', selectedGroup.id), {
+          participants: arrayUnion(user.uid),
+          [`groupMetadata.roles.${user.uid}`]: 'viewer'
+        });
+        addToast(t('nc.joinedGroup'), 'success');
+        onChatCreated(selectedGroup.id);
+        onClose();
+      } else {
+        addToast(t('login.wrongPw'), 'error');
+      }
+    } catch (err) {
+      console.error("joinWithPassword error:", err);
+      addToast(t('nc.joinFailed') + ': ' + (err instanceof Error ? err.message : t('nc.unknownError')), 'error');
     }
   };
 
   const requestJoinPermission = async () => {
     if (!user || !selectedGroup) return;
-    const banEntry = selectedGroup.groupMetadata?.bannedUsers?.find(b => b.uid === user.uid);
-    if (banEntry && (!banEntry.bannedUntil || new Date(banEntry.bannedUntil.seconds * 1000 || banEntry.bannedUntil) > new Date())) {
-      addToast(t('nc.bannedFromGroup'), 'error');
-      return;
-    }
     if (selectedGroup.participants?.includes(user.uid)) { onChatCreated(selectedGroup.id); onClose(); return; }
     const reqRef = doc(db, 'chats', selectedGroup.id, 'joinRequests', user.uid);
     const existing = await getDoc(reqRef);
@@ -418,10 +431,10 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({ onClose, onChatCreat
                       <div key={g.id} onClick={() => requestJoinGroup(g)}
                         className="flex items-center gap-4 p-4 rounded-2xl cursor-pointer transition-all border hover:bg-slate-50 border-transparent hover:border-slate-100 group">
                         <div className="p-3 bg-slate-100 rounded-xl"><Users size={18} className="text-slate-500" /></div>
-                        <div className="flex-1">
-                          <p className="text-sm font-bold text-slate-900">{g.groupMetadata?.name || t('nc.anonymousGroup')}</p>
-                          <p className="text-xs text-slate-500 font-medium">{g.participants?.length || 0} {t('side.members')} • {g.groupMetadata?.password ? '🔒 ' + t('nc.encrypted') : '🔓 ' + t('nc.open')}</p>
-                        </div>
+                          <div className="flex-1">
+                            <p className="text-sm font-bold text-slate-900">{g.name || t('nc.anonymousGroup')}</p>
+                            <p className="text-xs text-slate-500 font-medium">{g.memberCount || 0} {t('side.members')} • {g.hasPassword ? '🔒 ' + t('nc.encrypted') : '🔓 ' + t('nc.open')}</p>
+                          </div>
                         <div className="p-2 bg-green-50 rounded-xl text-green-600 group-hover:bg-green-100 transition-all"><LogIn size={18} /></div>
                       </div>
                     )) : (
@@ -496,7 +509,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({ onClose, onChatCreat
           {/* Password entry for group join */}
           {selectedGroup && (
             <div>
-              <p className="text-sm font-bold mb-2">{selectedGroup.groupMetadata?.name}</p>
+              <p className="text-sm font-bold mb-2">{selectedGroup.name}</p>
               <p className="text-xs text-amber-600 font-bold mb-4">{t('nc.passwordProtected')}</p>
               <input type="text" value={joinPassword} onChange={e => setJoinPassword(e.target.value)} placeholder={t('nc.groupPasswordPlaceholder')}
                 className="w-full bg-slate-50 border-2 border-slate-100 rounded-2xl px-4 py-3 text-sm font-bold outline-none focus:border-green-500 mb-4" autoFocus />
