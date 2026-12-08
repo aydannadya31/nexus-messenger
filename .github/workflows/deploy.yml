@@ -30,6 +30,12 @@ jobs:
         env:
           BASE_URL: /nexus-messenger/
 
+      - run: cp -r dist dist-web
+
+      - run: npm run build
+        env:
+          BASE_URL: /
+
       - run: npx cap sync android
 
       - uses: actions/setup-java@v4
@@ -53,15 +59,15 @@ jobs:
 
       - name: Stage APK for download
         run: |
-          mkdir -p dist/download
-          cp android/app/build/outputs/apk/release/app-release.apk dist/download/nexus-messenger.apk
+          mkdir -p dist-web/download
+          cp android/app/build/outputs/apk/release/app-release.apk dist-web/download/nexus-messenger.apk
           V=$(grep -oP 'versionName\s+"\K[^"]+' android/app/build.gradle)
-          cp android/app/build/outputs/apk/release/app-release.apk "dist/download/nexus-messenger-$V.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "dist-web/download/nexus-messenger-$V.apk"
 
       - uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./dist
+          publish_dir: ./dist-web
 
   deploy-firestore-rules:
     runs-on: ubuntu-latest

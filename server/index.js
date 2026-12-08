@@ -4,11 +4,27 @@ import cors from 'cors';
 import { createServer } from 'http';
 import { WebSocketServer } from 'ws';
 import { AccessToken } from 'livekit-server-sdk';
+import admin from 'firebase-admin';
+
+try { admin.initializeApp(); } catch {}
 
 const PORT = process.env.PORT || 3001;
 const app = express();
 app.use(cors());
 app.use(express.json());
+
+async function requireAuth(req, res, next) {
+  const auth = req.headers.authorization;
+  if (!auth?.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'authentication required' });
+  }
+  try {
+    req.user = await admin.auth().verifyIdToken(auth.slice(7));
+    next();
+  } catch {
+    return res.status(401).json({ error: 'invalid token' });
+  }
+}
 
 // ─── Health ───────────────────────────────────────────────
 app.get('/api/health', (_req, res) => {
@@ -20,7 +36,7 @@ const LIVEKIT_API_KEY = process.env.LIVEKIT_API_KEY || '';
 const LIVEKIT_API_SECRET = process.env.LIVEKIT_API_SECRET || '';
 const LIVEKIT_WS_URL = process.env.LIVEKIT_WS_URL || '';
 
-app.post('/api/livekit/token', (req, res) => {
+app.post('/api/livekit/token', requireAuth, (req, res) => {
   const { room, identity } = req.body;
   if (!room || !identity) {
     return res.status(400).json({ error: 'room and identity required' });
@@ -46,7 +62,7 @@ app.post('/api/livekit/token', (req, res) => {
 const AGORA_APP_ID = process.env.AGORA_APP_ID || '';
 const AGORA_APP_CERTIFICATE = process.env.AGORA_APP_CERTIFICATE || '';
 
-app.post('/api/agora/token', async (req, res) => {
+app.post('/api/agora/token', requireAuth, async (req, res) => {
   const { channel, uid } = req.body;
   if (!channel) {
     return res.status(400).json({ error: 'channel required' });
@@ -78,7 +94,7 @@ app.post('/api/agora/token', async (req, res) => {
 // ─── Daily.co Room ─────────────────────────────────────────
 const DAILY_API_KEY = process.env.DAILY_API_KEY || '';
 
-app.post('/api/daily/room', async (_req, res) => {
+app.post('/api/daily/room', requireAuth, async (_req, res) => {
   if (!DAILY_API_KEY) {
     return res.status(503).json({ error: 'Daily.co not configured' });
   }
@@ -117,9 +133,24 @@ wss.on('connection', (ws) => {
   let userId = null;
   let isSignaling = false;
 
-  ws.on('message', (data) => {
+  ws.on('message', async (data) => {
     try {
       const msg = JSON.parse(data.toString());
+
+      if ((msg.type === 'join' || msg.type === 'join-room') && !msg.idToken) {
+        ws.send(JSON.stringify({ type: 'error', error: 'authentication required' }));
+        ws.close();
+        return;
+      }
+      if ((msg.type === 'join' || msg.type === 'join-room') && msg.idToken) {
+        try {
+          await admin.auth().verifyIdToken(msg.idToken);
+        } catch {
+          ws.send(JSON.stringify({ type: 'error', error: 'invalid token' }));
+          ws.close();
+          return;
+        }
+      }
 
       // ── PCM audio relay (existing) ──────────────────────
       if (msg.type === 'join' && msg.room && msg.userId) {
