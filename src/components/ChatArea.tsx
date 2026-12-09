@@ -42,6 +42,17 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ chatId, onBack }) => {
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [lightboxZoom, setLightboxZoom] = useState(1);
   const [lightboxPan, setLightboxPan] = useState({ x: 0, y: 0 });
+const lastFocusedRef = useRef<HTMLElement | null>(null);
+
+useEffect(() => {
+  if (lightboxUrl) {
+    lastFocusedRef.current = document.activeElement as HTMLElement;
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement | null;
+    dialog?.focus();
+  } else {
+    lastFocusedRef.current?.focus();
+  }
+}, [lightboxUrl]);
   const [panning, setPanning] = useState(false);
   const panStartRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
   const [longPressId, setLongPressId] = useState<string | null>(null);
@@ -196,26 +207,25 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ chatId, onBack }) => {
     });
   };
 
-  // Group Admin Functions
-  const loadGroupMembers = useCallback(async () => {
-    if (!chat || chat.type !== 'group' || !chat.participants) return;
+  useEffect(() => {
+    if (!chat || !chat.participants) return;
+    setParticipantInfo({});
     setLoadingMembers(true);
-    const members: UserProfile[] = [];
-    for (const pId of chat.participants) {
-      if (participantInfo[pId]) {
-        members.push(participantInfo[pId]);
-      } else {
+    const load = async () => {
+      const members: UserProfile[] = [];
+      for (const pId of chat.participants) {
         const d = await getDoc(doc(db, 'users', pId));
         if (d.exists()) {
           const p = d.data() as UserProfile;
           members.push(p);
-          setParticipantInfo(prev => ({ ...prev, [pId]: p }));
         }
       }
-    }
-    setAllMembers(members);
-    setLoadingMembers(false);
-  }, [chat?.participants, participantInfo]);
+      setParticipantInfo(Object.fromEntries(members.map(p => [p.uid, p])));
+      setAllMembers(members);
+      setLoadingMembers(false);
+    };
+    load();
+  }, [chat?.id, chat?.participants]);
 
   const handleEditGroupName = async () => {
     if (!chatId || !editGroupName.trim() || !isGroupAdmin) return;
@@ -1393,7 +1403,6 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ chatId, onBack }) => {
           <button 
             onClick={() => {
               if (chat?.type === 'group') {
-                loadGroupMembers();
                 setShowGroupInfo(true);
               } else if (otherUser) {
                 setShowProfile(true);
@@ -1408,7 +1417,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ chatId, onBack }) => {
           {/* Group Admin Button */}
           {chat?.type === 'group' && (
             <button 
-              onClick={() => { setShowGroupAdmin(true); loadGroupMembers(); }}
+              onClick={() => { setShowGroupAdmin(true); }}
               className="transition-colors p-1 rounded-full text-slate-400 hover:text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-950"
               title={canManageGroup ? t('chat.adminPanel') : t('chat.groupAdmin')}
             >
@@ -1447,7 +1456,6 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ chatId, onBack }) => {
                     onClick={() => {
                       setIsHeaderMenuOpen(false);
                       if (chat?.type === 'group') {
-                        loadGroupMembers();
                         setShowGroupInfo(true);
                       } else if (otherUser) {
                         setShowProfile(true);
@@ -2494,8 +2502,13 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ chatId, onBack }) => {
       <AnimatePresence>
         {lightboxUrl && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('chat.photoPreview')}
+            tabIndex={-1}
             className="fixed inset-0 z-[9999] bg-black/95 flex items-center justify-center"
             onClick={() => { setLightboxUrl(null); setLightboxZoom(1); setLightboxPan({ x: 0, y: 0 }); }}
+            onKeyDown={(e) => { if (e.key === 'Escape') { setLightboxUrl(null); setLightboxZoom(1); setLightboxPan({ x: 0, y: 0 }); } }}
             onWheel={(e) => setLightboxZoom(z => {
               const nz = Math.min(8, Math.max(1, z - e.deltaY * 0.002));
               if (nz <= 1) setLightboxPan({ x: 0, y: 0 });
@@ -2520,16 +2533,16 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ chatId, onBack }) => {
               onPointerCancel={() => { panStartRef.current = null; setPanning(false); }}
               onClick={e => e.stopPropagation()} />
             <div className="absolute top-4 right-4 flex items-center gap-2" onClick={e => e.stopPropagation()}>
-              <button onClick={() => setLightboxZoom(z => Math.min(8, z + 0.5))}
+              <button aria-label={t('chat.zoomIn')} onClick={() => setLightboxZoom(z => Math.min(8, z + 0.5))}
                 className="bg-white/15 hover:bg-white/25 text-white w-9 h-9 rounded-full flex items-center justify-center font-bold text-lg">+</button>
               <span className="text-white/70 text-xs font-bold w-12 text-center">%{Math.round(lightboxZoom * 100)}</span>
-              <button onClick={() => setLightboxZoom(z => {
+              <button aria-label={t('chat.zoomOut')} onClick={() => setLightboxZoom(z => {
                 const nz = Math.max(1, z - 0.5);
                 if (nz <= 1) setLightboxPan({ x: 0, y: 0 });
                 return nz;
               })}
                 className="bg-white/15 hover:bg-white/25 text-white w-9 h-9 rounded-full flex items-center justify-center font-bold text-lg">−</button>
-              <button onClick={() => { setLightboxUrl(null); setLightboxZoom(1); setLightboxPan({ x: 0, y: 0 }); }}
+              <button aria-label={t('chat.close')} onClick={() => { setLightboxUrl(null); setLightboxZoom(1); setLightboxPan({ x: 0, y: 0 }); }}
                 className="bg-white/15 hover:bg-white/25 text-white w-9 h-9 rounded-full flex items-center justify-center ml-2"><X size={18} /></button>
             </div>
           </motion.div>
@@ -2596,7 +2609,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ chatId, onBack }) => {
                       <button onClick={() => setShowTransferAdmin(false)} className="w-full py-2 text-xs font-bold text-slate-500 hover:text-slate-700 transition-colors">{t('login.cancel')}</button>
                     </div>
                   ) : (
-                    <button onClick={() => { loadGroupMembers(); setShowTransferAdmin(true); }}
+                    <button onClick={() => { setShowTransferAdmin(true); }}
                       className="px-3 py-1.5 bg-amber-50 dark:bg-amber-950 text-amber-600 dark:text-amber-400 rounded-xl text-[10px] font-bold hover:bg-amber-100 dark:hover:bg-amber-900 transition-all">{t('chat.transferAdminBtn')}</button>
                   )}
                 </div>

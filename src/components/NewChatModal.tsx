@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { collection, query, getDocs, addDoc, serverTimestamp, where, limit, orderBy, doc, getDoc, updateDoc, arrayUnion, setDoc } from 'firebase/firestore';
+import { collection, query, getDocs, writeBatch, addDoc, doc, serverTimestamp, where, limit, orderBy, getDoc, updateDoc, arrayUnion, setDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from './AuthProvider';
 import { useToast } from '../lib/toast';
@@ -67,6 +67,8 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({ onClose, onChatCreat
   const [groupCountry, setGroupCountry] = useState(profile?.country || '');
   const [groupPassword, setGroupPassword] = useState('');
   const [step, setStep] = useState(1);
+  const [submitting, setSubmitting] = useState(false);
+  const [discoverable, setDiscoverable] = useState(true);
 
   const [groupCountryFilter, setGroupCountryFilter] = useState('');
 
@@ -190,43 +192,49 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({ onClose, onChatCreat
   };
 
   const createGroup = async () => {
-    if (!user || !groupName.trim() || selectedUsers.length === 0) return;
+    if (!user || !groupName.trim() || selectedUsers.length === 0 || submitting) return;
+    setSubmitting(true);
     try {
       const nameLower = groupName.trim().toLowerCase();
-      const existing = await getDocs(query(collection(db, 'chats'), where('type', '==', 'group')));
+      const existing = await getDocs(query(collection(db, 'chats'), where('type', '==', 'group'), where('groupMetadata.name', '==', groupName.trim())));
       const duplicate = existing.docs.some(d => (d.data().groupMetadata?.name || '').trim().toLowerCase() === nameLower);
       if (duplicate) {
         addToast(t('nc.groupNameTaken'), 'warning');
         return;
       }
       const participants = [user.uid, ...selectedUsers.map(u => u.uid)];
-      const newChatRef = await addDoc(collection(db, 'chats'), {
+      const chatRef = doc(collection(db, 'chats'));
+      const chatData = {
         participants, type: 'group',
         groupCountry: groupCountry || profile?.country || '',
         groupMetadata: {
           name: groupName.trim(), createdBy: user.uid, adminId: user.uid,
           photoURL: `https://api.dicebear.com/7.x/initials/svg?seed=${groupName}`,
-          discoverable: true,
+          discoverable,
           ...(groupPassword.trim() ? { password: groupPassword.trim() } : {})
         },
         updatedAt: serverTimestamp(), lastMessage: null
-      });
-      const chatId = newChatRef.id;
-      await setDoc(doc(db, 'groupDiscovery', chatId), {
+      };
+      const discoveryData = {
         name: groupName.trim(),
         country: groupCountry || profile?.country || '',
         memberCount: participants.length,
-        discoverable: true,
+        discoverable,
         hasPassword: !!groupPassword.trim(),
         passwordHash: groupPassword.trim() ? await sha256Hash(groupPassword.trim()) : null,
         createdBy: user.uid,
         createdAt: serverTimestamp()
-      });
-      onChatCreated(newChatRef.id);
+      };
+      const batch = writeBatch(db);
+      batch.set(chatRef, chatData);
+      batch.set(doc(db, 'groupDiscovery', chatRef.id), discoveryData);
+      await batch.commit();
+      onChatCreated(chatRef.id);
       onClose();
-    } catch (err) {
-      console.error("createGroup error:", err);
-      addToast(t('nc.groupCreateFailed') + ': ' + (err instanceof Error ? err.message : t('nc.unknownError')), 'error');
+    } catch {
+      addToast(t('nc.groupCreateFailed'), 'error');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -496,8 +504,12 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({ onClose, onChatCreat
               </div>
               <div className="space-y-2 mb-4">
                 <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">🔒 {t('nc.groupPassword')}</label>
-                <input type="text" value={groupPassword} onChange={e => setGroupPassword(e.target.value)} placeholder={t('nc.noPasswordHint')}
+                <input type="password" maxLength={4} value={groupPassword} onChange={e => setGroupPassword(e.target.value)} placeholder={t('nc.noPasswordHint')}
                   className="w-full bg-slate-50 border-2 border-slate-100 rounded-2xl px-4 py-3 text-sm font-bold outline-none focus:border-blue-500" />
+              </div>
+              <div className="flex items-center gap-2 mb-4">
+                <input type="checkbox" checked={discoverable} onChange={e => setDiscoverable(e.target.checked)} id="groupDiscoverable" className="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+                <label htmlFor="groupDiscoverable" className="text-[10px] font-bold text-slate-600">{t('nc.groupDiscoverable')}</label>
               </div>
               <div className="flex gap-3">
                 <button onClick={() => setStep(1)} className="flex-1 py-4 font-bold text-slate-500 bg-slate-100 hover:bg-slate-200 rounded-2xl">{t('nc.back')}</button>

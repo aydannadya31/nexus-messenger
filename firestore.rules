@@ -88,7 +88,7 @@ service cloud.firestore {
       allow update: if isSignedIn() && (
         isAdmin() ||
         // Katılım şu ana kadar olmayan kullanıcı, keşfedilebilir gruba katılabilir
-        (request.auth.uid not in resource.data.participants &&
+        (!(request.auth.uid in resource.data.participants) &&
          resource.data.type == 'group' &&
          resource.data.groupMetadata.discoverable == true &&
          !resource.data.groupMetadata.password &&

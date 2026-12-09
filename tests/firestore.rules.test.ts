@@ -26,7 +26,7 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
-  await env.cleanup();
+  if (env) await env.cleanup();
 });
 
 describe('firestore rules', () => {
