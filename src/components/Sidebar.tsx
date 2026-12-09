@@ -5,7 +5,7 @@ import { useAuth } from './AuthProvider';
 import { useToast } from '../lib/toast';
 import { Chat, UserProfile } from '../types';
 import Logo from './Logo';
-import { cn } from '../lib/utils';
+import { cn, getDisplayStatus } from '../lib/utils';
 import { LogOut, MessageSquarePlus, Search, User as UserIcon, ChevronUp, Settings, Radio, X, MoreVertical, UserPlus, Users, Shield, Moon, Sun, Palette, Languages, Music } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import ProfileModal from './ProfileModal';
@@ -56,20 +56,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ onSelectChat, selectedChatId, 
   const myStatusRef = useRef<'online' | 'away' | 'busy' | 'offline'>('online');
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
   const [stalenessTick, setStalenessTick] = useState(0);
-
-  const OFFLINE_STALE_MS = 30000;
-
-  const getStatusWithStaleness = (p: UserProfile | null | undefined): 'online' | 'away' | 'busy' | 'offline' => {
-    const status = (p?.onlineStatus || 'online') as 'online' | 'away' | 'busy' | 'offline';
-    const updatedAt = p?.statusUpdatedAt;
-    if (!updatedAt) return status;
-    const ms =
-      typeof updatedAt === 'object' && updatedAt !== null && typeof (updatedAt as any).toMillis === 'function'
-        ? (updatedAt as any).toMillis()
-        : Number(updatedAt);
-    if (ms && Date.now() - ms > OFFLINE_STALE_MS) return 'offline';
-    return status;
-  };
 
   useEffect(() => {
     if (user && 'Notification' in window && Notification.permission === 'default') {
@@ -533,7 +519,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onSelectChat, selectedChatId, 
                       <div className="w-12 h-12 bg-slate-200 rounded-full flex-shrink-0 relative shadow-sm">
                         <img src={fp.photoURL} alt={fp.displayName} className="w-full h-full object-cover rounded-full" />
                         {fp.onlineStatus && (
-                          <StatusBullet status={getStatusWithStaleness(fp)} className="absolute bottom-0 right-0 w-3.5 h-3.5" />
+                          <StatusBullet status={getDisplayStatus(fp)} className="absolute bottom-0 right-0 w-3.5 h-3.5" />
                         )}
                         {unread > 0 && (
                           <div className="absolute -top-1 -right-1 min-w-[18px] h-[18px] bg-red-500 border-2 border-white dark:border-slate-900 rounded-full flex items-center justify-center shadow-lg z-10">
@@ -547,10 +533,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ onSelectChat, selectedChatId, 
                           {fp.onlineStatus && (
                             <span className={cn(
                               "text-[8px] px-1 py-0.5 font-bold uppercase tracking-tighter shrink-0",
-                              getStatusWithStaleness(fp) === 'online' ? "bg-green-100 dark:bg-green-950 text-green-600 dark:text-green-400" : 
-                              getStatusWithStaleness(fp) === 'away' ? "bg-amber-100 dark:bg-amber-950 text-amber-600 dark:text-amber-400" : "bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400"
+                              getDisplayStatus(fp) === 'online' ? "bg-green-100 dark:bg-green-950 text-green-600 dark:text-green-400" : 
+                              getDisplayStatus(fp) === 'away' ? "bg-amber-100 dark:bg-amber-950 text-amber-600 dark:text-amber-400" : "bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400"
                             )}>
-                              {getStatusWithStaleness(fp) === 'online' ? t('side.online') : getStatusWithStaleness(fp) === 'away' ? t('side.away') : getStatusWithStaleness(fp) === 'offline' ? t('side.offline') : t('side.busy')}
+                              {getDisplayStatus(fp) === 'online' ? t('side.online') : getDisplayStatus(fp) === 'away' ? t('side.away') : getDisplayStatus(fp) === 'offline' ? t('side.offline') : t('side.busy')}
                             </span>
                           )}
                         </div>
