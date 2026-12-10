@@ -126,7 +126,7 @@ service cloud.firestore {
     // Genel grup keşif kartı — hassas alan (şifre, adminId, yasaklılar) içermiyor
     match /groupDiscovery/{chatId} {
       allow get, list: if isSignedIn();
-      allow create: if isSignedIn() && request.auth.uid == request.resource.data.createdBy && exists(/databases/$(database)/documents/chats/$(request.resource.data.chatId));
+      allow create: if isSignedIn() && request.auth.uid == request.resource.data.createdBy && request.resource.data.discoverable == true;
       allow update, delete: if isSignedIn() && (request.auth.uid == request.resource.data.createdBy || isAdmin());
     }
 

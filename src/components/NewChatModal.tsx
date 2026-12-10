@@ -213,6 +213,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({ onClose, onChatCreat
         country: groupCountry || profile?.country || '',
         memberCount: participants.length,
         chatId: chatRef.id,
+        discoverable,
         createdBy: user.uid,
         createdAt: serverTimestamp()
       };
