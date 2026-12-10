@@ -195,13 +195,6 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({ onClose, onChatCreat
     if (!user || !groupName.trim() || selectedUsers.length === 0 || submitting) return;
     setSubmitting(true);
     try {
-      const nameLower = groupName.trim().toLowerCase();
-      const existing = await getDocs(query(collection(db, 'chats'), where('type', '==', 'group'), where('groupMetadata.name', '==', groupName.trim())));
-      const duplicate = existing.docs.some(d => (d.data().groupMetadata?.name || '').trim().toLowerCase() === nameLower);
-      if (duplicate) {
-        addToast(t('nc.groupNameTaken'), 'warning');
-        return;
-      }
       const participants = [user.uid, ...selectedUsers.map(u => u.uid)];
       const chatRef = doc(collection(db, 'chats'));
       const chatData = {
@@ -219,15 +212,15 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({ onClose, onChatCreat
         name: groupName.trim(),
         country: groupCountry || profile?.country || '',
         memberCount: participants.length,
-        discoverable,
-        hasPassword: !!groupPassword.trim(),
-        passwordHash: groupPassword.trim() ? await sha256Hash(groupPassword.trim()) : null,
+        chatId: chatRef.id,
         createdBy: user.uid,
         createdAt: serverTimestamp()
       };
       const batch = writeBatch(db);
       batch.set(chatRef, chatData);
-      batch.set(doc(db, 'groupDiscovery', chatRef.id), discoveryData);
+      if (discoverable) {
+        batch.set(doc(db, 'groupDiscovery', chatRef.id), discoveryData);
+      }
       await batch.commit();
       onChatCreated(chatRef.id);
       onClose();
